@@ -1,0 +1,35 @@
+name: Lockfile audit
+
+on:
+  schedule:
+    - cron: "16 4 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lockfile-audit:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Audit Cargo.lock against RustSec
+        shell: bash
+        run: |
+          set -euo pipefail
+          tool_dir="$(mktemp -d)"
+          curl --fail --location --silent --show-error --output "$tool_dir/cargo-audit.tgz" \
+            https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/cargo-audit-x86_64-unknown-linux-gnu-v0.23.0.tgz
+          printf '%s  %s\n' b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59 "$tool_dir/cargo-audit.tgz" | sha256sum --check
+          tar -xzf "$tool_dir/cargo-audit.tgz" -C "$tool_dir" --strip-components=1
+          "$tool_dir/cargo-audit" audit --file Cargo.lock --deny warnings
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - run: npm audit --package-lock-only --audit-level=high
+        working-directory: apps/vscode-extension
