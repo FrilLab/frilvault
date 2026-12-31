@@ -265,8 +265,10 @@ suite('Rich hover preview', () => {
       800,
     );
 
-    assert.doesNotMatch(markdown.value, /<script>/);
-    assert.match(markdown.value, /run\\<script\\>/);
+    // Every angle bracket must be escaped, whatever the tag name or letter case.
+    assert.doesNotMatch(markdown.value, /(?<!\\)[<>]/);
+    assert.ok(markdown.value.includes('run\\<script\\>'));
+    assert.ok(markdown.value.includes('a\\<b\\>'));
   });
 });
 
