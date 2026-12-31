@@ -5,7 +5,12 @@ import type { CliClient } from '../../core/cliClient';
 import type { NoteView } from '../../types';
 import { ContextualRefresh } from '../refresh/contextualRefresh';
 import type { RefreshTraceSink } from '../refresh/diagnostics';
-import { getVaultRoot, tryGetRelativeFilePath, tryGetWorkspaceRoot } from '../../utils/file';
+import {
+  getVaultRoot,
+  tryGetRelativeFilePath,
+  tryGetWorkspaceRoot,
+  unsavedSourceText,
+} from '../../utils/file';
 
 export interface CurrentFileNotesSnapshot {
   workspaceRoot: string | undefined;
@@ -179,7 +184,11 @@ export class CurrentFileNotesStore implements vscode.Disposable {
 
     await this.refreshScheduler.run(
       key,
-      () => this.cliClient.listNotes(workspaceRoot, sourceFile),
+      () => this.cliClient.listNotes(
+        workspaceRoot,
+        sourceFile,
+        unsavedSourceText(path.resolve(workspaceRoot, sourceFile)),
+      ),
       (notes) => {
         return this.setSnapshot({
           workspaceRoot,

@@ -12,9 +12,9 @@ use crate::{
     WorkspaceStats,
     runtime::VaultContext,
     workspace::{
-        ContentMatcher, FileMove, IndexDiff, RepairEngine, WorkspaceIndex,
-        WorkspaceIndexRepository, WorkspaceWatcher, build_workspace_explorer,
-        content_match::read_source_file_content,
+        FileMove, IndexDiff, RepairEngine, WorkspaceIndex, WorkspaceIndexRepository,
+        WorkspaceWatcher, build_workspace_explorer,
+        content_match::{AnchorEvidence, CandidateContent},
     },
 };
 
@@ -196,53 +196,73 @@ impl WorkspaceService {
     }
 
     pub fn repair_suggestions(&mut self) -> FrilVaultResult<Vec<RepairSuggestion>> {
-        let health = self.health_check()?;
-        let workspace_files = self.vault_context.scan_workspace_files()?;
-        let workspace_root = self.index_repository.workspace_root();
+        Ok(self
+            .rank_repairs()?
+            .into_iter()
+            .map(|repair| RepairSuggestion {
+                missing_file: repair.missing_file,
+                candidates: repair
+                    .candidates
+                    .into_iter()
+                    .map(|candidate| candidate.path)
+                    .collect(),
+            })
+            .collect())
+    }
 
-        let mut suggestions = Vec::new();
-
-        for missing_file in health.missing_source_files {
-            let markers = self
-                .vault_context
-                .load_notes(std::path::Path::new(&missing_file))
-                .ok()
-                .map(|note_file| ContentMatcher::extract_markers(&note_file))
-                .unwrap_or_default();
-
-            let mut candidates: Vec<(String, f32)> = workspace_files
-                .iter()
-                .filter(|candidate| *candidate != &missing_file)
-                .filter_map(|candidate| {
-                    let path_score = IndexDiff::similarity_score(&missing_file, candidate);
-                    let content_score = if markers.is_empty() {
-                        0.0
-                    } else if let Some(content) =
-                        read_source_file_content(workspace_root, candidate)
-                    {
-                        ContentMatcher::match_score(&markers, &content)
-                    } else {
-                        0.0
-                    };
-                    let score = IndexDiff::combined_repair_score(path_score, content_score);
-
-                    if score >= REPAIR_MIN_CONFIDENCE {
-                        Some((candidate.clone(), score))
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-
-            candidates.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-
-            suggestions.push(RepairSuggestion {
-                missing_file,
-                candidates: candidates.into_iter().map(|(path, _)| path).collect(),
-            });
+    fn rank_repairs(&mut self) -> FrilVaultResult<Vec<RankedRepair>> {
+        let missing_files = self.health_check()?.missing_source_files;
+        if missing_files.is_empty() {
+            return Ok(Vec::new());
         }
 
-        Ok(suggestions)
+        let mut repairs = missing_files
+            .into_iter()
+            .map(|missing_file| {
+                let evidence = self.anchor_evidence(&missing_file);
+                let repair = RankedRepair {
+                    missing_file,
+                    candidates: Vec::new(),
+                };
+                (repair, evidence)
+            })
+            .collect::<Vec<_>>();
+
+        let workspace_root = self.index_repository.workspace_root();
+        for path in self.vault_context.scan_workspace_files()? {
+            let content = CandidateContent::read(workspace_root, &path);
+
+            for (repair, evidence) in &mut repairs {
+                let candidate =
+                    RepairCandidate::new(&repair.missing_file, &path, evidence, content.as_ref());
+                if path != repair.missing_file && candidate.confidence() >= REPAIR_MIN_CONFIDENCE {
+                    repair.candidates.push(candidate);
+                }
+            }
+        }
+
+        Ok(repairs
+            .into_iter()
+            .map(|(mut repair, _)| {
+                repair.candidates.sort_by(|left, right| {
+                    right
+                        .rank()
+                        .partial_cmp(&left.rank())
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                        .then_with(|| left.path.cmp(&right.path))
+                });
+                repair
+            })
+            .collect())
+    }
+
+    fn anchor_evidence(&mut self, source_file: &str) -> AnchorEvidence {
+        let note_file = self
+            .vault_context
+            .load_notes(std::path::Path::new(source_file))
+            .unwrap_or_default();
+
+        AnchorEvidence::from_notes(&note_file)
     }
 
     pub fn repair_confidence(
@@ -250,24 +270,10 @@ impl WorkspaceService {
         missing_file: &str,
         candidate: &str,
     ) -> FrilVaultResult<f32> {
-        let markers = self
-            .vault_context
-            .load_notes(std::path::Path::new(missing_file))
-            .ok()
-            .map(|note_file| ContentMatcher::extract_markers(&note_file))
-            .unwrap_or_default();
-        let path_score = IndexDiff::similarity_score(missing_file, candidate);
-        let content_score = if markers.is_empty() {
-            0.0
-        } else if let Some(content) =
-            read_source_file_content(self.index_repository.workspace_root(), candidate)
-        {
-            ContentMatcher::match_score(&markers, &content)
-        } else {
-            0.0
-        };
+        let evidence = self.anchor_evidence(missing_file);
+        let content = CandidateContent::read(self.index_repository.workspace_root(), candidate);
 
-        Ok(IndexDiff::combined_repair_score(path_score, content_score))
+        Ok(RepairCandidate::new(missing_file, candidate, &evidence, content.as_ref()).confidence())
     }
 
     pub fn apply_repair_moves(&mut self, moves: Vec<FileMove>) -> FrilVaultResult<usize> {
@@ -289,23 +295,28 @@ impl WorkspaceService {
         Ok(applied.len())
     }
 
+    /// Moves notes of missing source files to where their code is now.
+    ///
+    /// Only unambiguous matches are applied. Files that merely share a name are left
+    /// for `repair_suggestions`, because moving notes to the wrong file loses them.
+    ///
+    /// 사라진 source file의 note를 현재 코드 위치로 옮깁니다. 후보가 하나로 분명할
+    /// 때만 적용하며, 이름만 같은 파일은 `repair_suggestions`에서 선택하도록 남깁니다.
     pub fn apply_repairs(&mut self) -> FrilVaultResult<usize> {
         let _lock = self.mutation_lock.acquire()?;
         self.apply_repairs_unlocked()
     }
 
     fn apply_repairs_unlocked(&mut self) -> FrilVaultResult<usize> {
-        let suggestions = self.repair_suggestions()?;
-
-        let moves = suggestions
+        let moves = self
+            .rank_repairs()?
             .into_iter()
-            .filter_map(|suggestion| {
-                let from = suggestion.missing_file.clone();
-                let to = suggestion.best_candidate()?.clone();
-                let confidence = self.repair_confidence(&from, &to).ok()?;
+            .filter_map(|repair| {
+                let confidence = repair.unambiguous()?.confidence();
+                let to = repair.candidates.into_iter().next()?.path;
 
                 Some(FileMove {
-                    from,
+                    from: repair.missing_file,
                     to,
                     confidence,
                 })
@@ -313,5 +324,54 @@ impl WorkspaceService {
             .collect();
 
         self.apply_repair_moves_unlocked(moves)
+    }
+}
+
+struct RankedRepair {
+    missing_file: String,
+    /// Best candidate first.
+    candidates: Vec<RepairCandidate>,
+}
+
+impl RankedRepair {
+    fn unambiguous(&self) -> Option<&RepairCandidate> {
+        let best = self.candidates.first()?;
+        let tied = self
+            .candidates
+            .get(1)
+            .is_some_and(|second| second.rank() == best.rank());
+
+        (!tied && best.content_score != Some(0.0)).then_some(best)
+    }
+}
+
+struct RepairCandidate {
+    path: String,
+    path_score: f32,
+    /// `None` when the notes or the candidate offer nothing to compare.
+    content_score: Option<f32>,
+}
+
+impl RepairCandidate {
+    fn new(
+        missing_file: &str,
+        path: &str,
+        evidence: &AnchorEvidence,
+        content: Option<&CandidateContent>,
+    ) -> Self {
+        Self {
+            path: path.to_string(),
+            path_score: IndexDiff::similarity_score(missing_file, path),
+            content_score: content.and_then(|content| evidence.score(content)),
+        }
+    }
+
+    fn confidence(&self) -> f32 {
+        IndexDiff::combined_repair_score(self.path_score, self.content_score.unwrap_or(0.0))
+    }
+
+    /// Matching content outranks a matching path.
+    fn rank(&self) -> (f32, f32) {
+        (self.content_score.unwrap_or(0.0), self.path_score)
     }
 }

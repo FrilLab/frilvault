@@ -130,6 +130,25 @@ current Git tracking state. Opening a workspace, reading it, activating the
 VS Code extension, and refreshing its views do not create a Vault. VS Code
 initialization delegates to the same CLI/Core path selection.
 
+### Following code changes
+
+Notes store where they were written; Core works out where that code is now each
+time notes are read, and never rewrites stored anchors to do so.
+
+- Line notes store `anchor_context`: 32-bit fingerprints of the anchored line and
+  its nearest non-blank neighbours. Source text is not stored, so a Shared Vault
+  does not gain a copy of annotated code. Notes without a context keep their
+  stored line. In a `NoteView`, `note.anchor.line` is the current line.
+- Symbol notes try the stored signature, then the part of it that names the
+  symbol, then common declaration keywords.
+- For unsaved editor buffers, the extension passes the text to `flvt list
+  --source-stdin` and the anchored lines to `flvt add --line-text`.
+
+When a source file disappears, sync moves its notes only if exactly one file is
+the best match and its content does not contradict the notes. Other candidates
+are left to `flvt repair --interactive`. Dependency, build, and tool directories
+are never candidates.
+
 ## Runtime Shape
 
 `VaultContext` is the current runtime container inside `frilvault-core`.

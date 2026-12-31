@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use crate::{
     AddNoteRequest,
-    note::{NoteAnchor, normalize_tags},
+    note::{LineContext, NoteAnchor, normalize_tags},
 };
 
 /// Persistent note record stored inside a source-file note JSON file.
@@ -27,6 +27,16 @@ pub struct Note {
     ///
     /// 소스 코드 위치로, line/column 쌍 또는 symbol 설명자 중 하나입니다.
     pub anchor: NoteAnchor,
+
+    /// Fingerprints used to follow a line anchor after the source file changes.
+    ///
+    /// Absent for symbol notes and for notes written by older versions, which keep
+    /// their stored line number.
+    ///
+    /// 소스 변경 후 line 앵커를 따라가기 위한 지문입니다. symbol note와 이전
+    /// 버전에서 작성된 note에는 없으며, 이 경우 저장된 줄 번호를 그대로 씁니다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anchor_context: Option<LineContext>,
 
     /// Markdown note body persisted in vault JSON.
     ///
@@ -70,6 +80,7 @@ impl Note {
         Self {
             id: Uuid::new_v4(),
             anchor: input.anchor,
+            anchor_context: None,
             content: input.content,
             tags: normalize_tags(input.tags.unwrap_or_default()),
             attachments: Vec::new(),

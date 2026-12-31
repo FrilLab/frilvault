@@ -1,5 +1,7 @@
 import * as vscode from 'vscode';
 
+import type { LineContext } from '../types';
+
 /**
  * Finds the innermost document symbol at a cursor position.
  *
@@ -126,6 +128,48 @@ export function readSymbolSignature(
   document: vscode.TextDocument,
   symbol: vscode.DocumentSymbol,
 ): string | undefined {
-  const line = document.lineAt(symbol.range.start.line).text.trim();
+  const line = document.lineAt(symbolDeclarationLine(symbol)).text.trim();
   return line.length > 0 ? line : undefined;
+}
+
+/**
+ * Zero-based line that names the symbol.
+ *
+ * `range` can start earlier, at a doc comment, attribute, or decorator.
+ */
+export function symbolDeclarationLine(symbol: vscode.DocumentSymbol): number {
+  return symbol.selectionRange.start.line;
+}
+
+/** Longer lines are generated code, and would not fit in a command line. */
+const MAX_CONTEXT_LINE_LENGTH = 2000;
+
+/** Reads the text that lets a line note follow its code, or `undefined` for very long lines. */
+export function readLineContext(
+  document: vscode.TextDocument,
+  line: number,
+): LineContext | undefined {
+  if (line < 0 || line >= document.lineCount) {
+    return undefined;
+  }
+
+  const nearest = (step: 1 | -1): string | undefined => {
+    for (let index = line + step; index >= 0 && index < document.lineCount; index += step) {
+      const text = document.lineAt(index).text.trim();
+      if (text.length > 0) {
+        return text;
+      }
+    }
+    return undefined;
+  };
+  const context = {
+    text: document.lineAt(line).text.trim(),
+    before: nearest(-1),
+    after: nearest(1),
+  };
+
+  return [context.text, context.before, context.after]
+    .some((text) => (text?.length ?? 0) > MAX_CONTEXT_LINE_LENGTH)
+    ? undefined
+    : context;
 }

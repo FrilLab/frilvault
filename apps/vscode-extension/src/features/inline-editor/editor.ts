@@ -3,16 +3,19 @@ import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 
 import type { CliClient } from '../../core/cliClient';
-import type { NoteAnchor, NoteView } from '../../types';
+import type { LineContext, NoteAnchor, NoteView } from '../../types';
 import {
   getRelativeFilePath,
   getWorkspaceRoot,
   getWorkspaceRootForSource,
+  unsavedSourceText,
 } from '../../utils/file';
 import {
   findSymbolAnchorAtPosition,
   mapDocumentSymbolKind,
+  readLineContext,
   readSymbolSignature,
+  symbolDeclarationLine,
 } from '../../utils/symbols';
 import {
   type AutoSaveController,
@@ -137,6 +140,7 @@ export class InlineNoteEditor implements vscode.Disposable {
     const lineAnchor: NoteAnchor = {
       type: 'Line', line: position.line + 1, column: position.character + 1,
     };
+    const lineContext = readLineContext(document, position.line);
     const symbol = requestedKind === 'Line'
       ? undefined
       : await findSymbolAnchorAtPosition(document, position);
@@ -145,7 +149,7 @@ export class InlineNoteEditor implements vscode.Disposable {
       name: symbol.name,
       kind: mapDocumentSymbolKind(symbol.kind),
       signature: readSymbolSignature(document, symbol),
-      line_hint: symbol.range.start.line + 1,
+      line_hint: symbolDeclarationLine(symbol) + 1,
     } : undefined;
 
     let anchor = lineAnchor;
@@ -165,7 +169,7 @@ export class InlineNoteEditor implements vscode.Disposable {
       }
       anchor = selected.anchor;
     }
-    await this.openAtTarget(target, sourceFile, anchor);
+    await this.openAtTarget(target, sourceFile, anchor, undefined, lineContext);
   }
 
   public async openCreateOrEditAt(
@@ -185,8 +189,13 @@ export class InlineNoteEditor implements vscode.Disposable {
         return;
       }
     }
+    const document = vscode.workspace.textDocuments
+      .find((candidate) => candidate.uri.toString() === documentUri);
+    const lineContext = document && anchor.type === 'Line'
+      ? readLineContext(document, (anchor.line ?? 1) - 1)
+      : undefined;
     const target = await this.captureTarget(workspaceRoot);
-    await this.openAtTarget(target, sourceFile, anchor, resolvedLine);
+    await this.openAtTarget(target, sourceFile, anchor, resolvedLine, lineContext);
   }
 
   private async captureTarget(workspaceRoot: string): Promise<NoteTarget> {
@@ -205,6 +214,7 @@ export class InlineNoteEditor implements vscode.Disposable {
     sourceFile: string,
     anchor: NoteAnchor,
     resolvedLine?: number,
+    lineContext?: LineContext,
   ): Promise<void> {
     getRelativeFilePath(target.workspaceRoot, path.resolve(target.workspaceRoot, sourceFile));
     if (target.vaultPath) {
@@ -213,8 +223,13 @@ export class InlineNoteEditor implements vscode.Disposable {
         throw new Error('Open a source file outside the selected Vault to add or edit a note.');
       }
     }
-    const notes = await target.client.listNotes(target.workspaceRoot, sourceFile);
-    const matchingNotes = notes.filter((note) => sameCanonicalAnchor(note.note.anchor, anchor))
+    const notes = await target.client.listNotes(
+      target.workspaceRoot,
+      sourceFile,
+      unsavedSourceText(path.resolve(target.workspaceRoot, sourceFile)),
+    );
+    const matchingNotes = notes
+      .filter((note) => sameCanonicalAnchor(note.note.anchor, anchor) || isSameDeclaration(note, anchor))
       .sort((left, right) => (left.note.created_at ?? '').localeCompare(right.note.created_at ?? '')
         || left.note.id.localeCompare(right.note.id));
     let note = matchingNotes[0];
@@ -244,6 +259,7 @@ export class InlineNoteEditor implements vscode.Disposable {
       sourceFile,
       line: anchor.type === 'Line' ? anchor.line ?? anchorLine : anchorLine,
       column: anchor.type === 'Line' ? anchor.column ?? 1 : 1,
+      lineContext,
       symbol: anchor.type === 'Symbol'
         ? {
             name: anchor.name ?? '',
@@ -908,6 +924,16 @@ function sameCanonicalAnchor(left: NoteAnchor, right: NoteAnchor): boolean {
     left.name === right.name &&
     normalizeSymbolKind(left.kind) === normalizeSymbolKind(right.kind) &&
     (left.signature ?? undefined) === (right.signature ?? undefined);
+}
+
+/** Matches a symbol note whose stored signature predates an edit to the declaration. */
+function isSameDeclaration(view: NoteView, anchor: NoteAnchor): boolean {
+  const existing = view.note.anchor;
+  return existing.type === 'Symbol' && anchor.type === 'Symbol' &&
+    existing.name === anchor.name &&
+    normalizeSymbolKind(existing.kind) === normalizeSymbolKind(anchor.kind) &&
+    view.resolved !== undefined &&
+    view.resolved.line === anchor.line_hint;
 }
 
 function normalizeSymbolKind(kind: string | undefined): string {

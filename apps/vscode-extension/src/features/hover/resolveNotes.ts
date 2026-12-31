@@ -5,6 +5,7 @@ import {
   findSymbolDeclarationAtPosition,
   mapDocumentSymbolKind,
   readSymbolSignature,
+  symbolDeclarationLine,
 } from '../../utils/symbols';
 import { deduplicateNotesById } from '../presentation/deduplicateNotes';
 
@@ -63,7 +64,7 @@ export async function resolveNotesAtPosition(
         name: symbol.name,
         kind: mapDocumentSymbolKind(symbol.kind),
         signature: readSymbolSignature(document, symbol),
-        line: symbol.range.start.line + 1,
+        line: symbolDeclarationLine(symbol) + 1,
         range: symbol.selectionRange,
       }
     : undefined;
