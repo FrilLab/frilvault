@@ -14,7 +14,15 @@ use frilvault_core::{
     EnvRecipient, EnvRecipientStore, FrilVaultError, FrilVaultResult, VaultMode,
     validate_env_variable_name, validate_profile_name,
 };
+use keyring_core::api::CredentialStoreApi;
 use serde::Serialize;
+
+#[cfg(target_os = "macos")]
+use apple_native_keyring_store::keychain::Store as CredentialStore;
+#[cfg(all(unix, not(target_os = "macos")))]
+use dbus_secret_service_keyring_store::Store as CredentialStore;
+#[cfg(windows)]
+use windows_native_keyring_store::Store as CredentialStore;
 
 use crate::{
     cli::env::{
@@ -1082,12 +1090,13 @@ impl EnvIdentityStore for PreferredIdentityStore {
 }
 
 struct KeyringIdentityStore {
-    entry: keyring::Entry,
+    entry: keyring_core::Entry,
 }
 
 impl KeyringIdentityStore {
     fn new() -> FrilVaultResult<Self> {
-        let entry = keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER)
+        let entry = CredentialStore::new()
+            .and_then(|store| store.build(KEYRING_SERVICE, KEYRING_USER, None))
             .map_err(|_| identity_storage_unavailable())?;
         Ok(Self { entry })
     }
@@ -1097,7 +1106,7 @@ impl EnvIdentityStore for KeyringIdentityStore {
     fn load_identity(&self) -> FrilVaultResult<Option<EnvIdentity>> {
         match self.entry.get_password() {
             Ok(encoded) => EnvIdentity::from_encoded(&encoded).map(Some),
-            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(keyring_core::Error::NoEntry) => Ok(None),
             Err(_) => Err(identity_storage_unavailable()),
         }
     }
