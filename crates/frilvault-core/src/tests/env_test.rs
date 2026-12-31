@@ -1,3 +1,5 @@
+#![allow(deprecated)]
+
 use std::{
     cell::RefCell,
     collections::BTreeMap,

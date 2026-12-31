@@ -12,7 +12,7 @@ license = "MIT"
 repository = "https://github.com/FrilLab/frilvault"
 
 [workspace.dependencies]
-age = { version = "0.12.1", default-features = false }
+age = { version = "0.13.0", default-features = false, features = ["legacy"] }
 jiff = { version = "1.1.1", default-features = false, features = ["std"] }
 serde = "1"
 uuid = "1.23.3"
@@ -30,3 +30,9 @@ lto = true
 codegen-units = 1
 strip = true
 panic = "abort"
+
+# age reads its translations at build time through i18n-config, whose latest release
+# still uses the unmaintained basic-toml (RUSTSEC-2026-0374). Upstream has switched to
+# toml but not released it. Remove this once i18n-config 0.4.9 or later is published.
+[patch.crates-io]
+i18n-config = { git = "https://github.com/kellpossible/cargo-i18n", rev = "2ce7b1dfe9a8cc224288bf50cbc2a67a6de863c4" }
