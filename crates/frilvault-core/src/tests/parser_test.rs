@@ -13,6 +13,7 @@ fn serialize_note_file() {
             line: 10,
             column: 5,
         }),
+        anchor_context: None,
         content: "hello".to_string(),
         tags: vec!["bug".to_string(), "architecture".to_string()],
         attachments: vec![],

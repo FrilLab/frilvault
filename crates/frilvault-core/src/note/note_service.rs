@@ -23,7 +23,7 @@ use crate::{
     AddNoteRequest, AttachmentRepository, FrilVaultError, FrilVaultResult, NoteAnchor,
     NoteAttachment, NoteQuery, NoteView, SymbolKind, TagBreakdown, TagGroupBy, TagOperationResult,
     TagOperationRollback, TagQuery, TagStatistic, TagSummary, UpdateNoteRequest,
-    note::{Note, normalize_tag, normalize_tags, restore_file},
+    note::{LineContext, Note, SourceLines, normalize_tag, normalize_tags, restore_file},
     runtime::{VaultContext, VaultMutationLock},
     symbol::SymbolResolver,
     workspace::{IndexedFile, WorkspaceIndex, read_source_file_content},
@@ -113,6 +113,21 @@ impl NoteService {
     ///
     /// 해당 파일의 workspace index note count를 갱신합니다.
     pub fn add_note(&mut self, input: AddNoteRequest) -> FrilVaultResult<Note> {
+        self.add_note_with_line_context(input, None)
+    }
+
+    /// Creates a note whose line context comes from the caller instead of from disk.
+    ///
+    /// Editors use this when the note was written against an unsaved buffer. Without
+    /// a context, it is captured from the source file on disk.
+    ///
+    /// 디스크 대신 호출자가 제공한 line context로 note를 생성합니다. 저장되지 않은
+    /// 버퍼를 기준으로 note를 작성할 때 사용합니다.
+    pub fn add_note_with_line_context(
+        &mut self,
+        input: AddNoteRequest,
+        line_context: Option<LineContext>,
+    ) -> FrilVaultResult<Note> {
         let _lock = self.mutation_lock.acquire()?;
         let mut input = input;
         validate_anchor(&input.anchor)?;
@@ -120,20 +135,38 @@ impl NoteService {
             .vault_context
             .normalize_source_file(&input.source_file)?;
         input.source_file = source_file.clone();
-        let anchor = input.anchor.clone();
+
+        let source_lines = self
+            .read_source(&source_file)
+            .map(|content| SourceLines::new(&content));
+        let anchor_context = match &input.anchor {
+            NoteAnchor::Line(anchor) => {
+                line_context.or_else(|| source_lines.as_ref()?.capture(anchor.line))
+            }
+            NoteAnchor::Symbol(_) => None,
+        };
+        let written_on_other_text = |existing: &Note| {
+            line_context.is_some_and(|new| {
+                existing
+                    .anchor_context
+                    .is_some_and(|existing| existing.line != new.line)
+            })
+        };
 
         // The lock serializes writers, but another service may have filled this
         // cache before the lock was acquired. Check the persisted state.
         self.vault_context.invalidate_notes(&source_file);
         let mut notes = self.load_notes(&source_file)?;
-        if notes
-            .iter()
-            .any(|existing| same_canonical_anchor(&existing.anchor, &anchor))
-        {
+        let is_duplicate = notes.iter().any(|existing| {
+            let current = current_anchor(existing, source_lines.as_ref());
+            same_canonical_anchor(&current, &input.anchor) && !written_on_other_text(existing)
+        });
+        if is_duplicate {
             return Err(FrilVaultError::DuplicateNoteAnchor(source_file));
         }
 
-        let note = Note::new(input);
+        let mut note = Note::new(input);
+        note.anchor_context = anchor_context;
         notes.push(note.clone());
         self.save_notes(&source_file, notes)?;
 
@@ -150,6 +183,24 @@ impl NoteService {
             tag: None,
             symbol: None,
         })
+    }
+
+    /// Lists one file's notes, locating anchors in `content` instead of the file on disk.
+    ///
+    /// 디스크의 파일 대신 `content`에서 앵커 위치를 찾아 한 파일의 note를 반환합니다.
+    pub fn list_notes_in_source(
+        &mut self,
+        source_file: impl AsRef<Path>,
+        content: &str,
+    ) -> FrilVaultResult<Vec<NoteView>> {
+        let source_file = self
+            .vault_context
+            .normalize_source_file(source_file.as_ref())?;
+        let notes = self.load_notes(&source_file)?;
+        let mut views = build_note_views(&source_file, notes, Some(content));
+        sort_note_views(&mut views);
+
+        Ok(views)
     }
 
     pub fn search_notes_by_file(
@@ -227,12 +278,7 @@ impl NoteService {
             results.retain(|view| note_matches_symbol(view, &symbol));
         }
 
-        results.sort_by(|left, right| {
-            left.source_file
-                .cmp(&right.source_file)
-                .then_with(|| left.note.created_at.cmp(&right.note.created_at))
-                .then_with(|| left.note.id.cmp(&right.note.id))
-        });
+        sort_note_views(&mut results);
 
         Ok(results)
     }
@@ -244,13 +290,10 @@ impl NoteService {
         let source_file = self
             .vault_context
             .normalize_source_file(source_file.as_ref())?;
-        let notes = self.vault_context.load_notes(&source_file)?;
+        let notes = self.load_notes(&source_file)?;
+        let content = self.read_source(&source_file);
 
-        Ok(notes
-            .notes
-            .into_iter()
-            .map(|note| self.build_note_view(&source_file, note))
-            .collect())
+        Ok(build_note_views(&source_file, notes, content.as_deref()))
     }
 
     fn source_file_is_directory(&self, source_file: &Path) -> bool {
@@ -415,40 +458,24 @@ impl NoteService {
         let mut results = Vec::new();
 
         for record in records {
-            for note in record.note_file.notes {
-                results.push(self.build_note_view(&record.source_file, note));
-            }
+            let content = self.read_source(&record.source_file);
+            results.extend(build_note_views(
+                &record.source_file,
+                record.note_file.notes,
+                content.as_deref(),
+            ));
         }
 
         Ok(results)
     }
 
-    fn build_note_view(&self, source_file: &Path, note: Note) -> NoteView {
-        let resolved = match &note.anchor {
-            NoteAnchor::Symbol(anchor) => self.resolve_symbol_anchor(source_file, anchor),
-            _ => None,
-        };
-
-        NoteView {
-            source_file: source_file.to_path_buf(),
-            note,
-            resolved,
-        }
-    }
-
-    fn resolve_symbol_anchor(
-        &self,
-        source_file: &Path,
-        anchor: &crate::SymbolAnchor,
-    ) -> Option<crate::ResolvedSymbol> {
+    fn read_source(&self, source_file: &Path) -> Option<String> {
         let workspace_root = self
             .vault_context
             .workspace_index_repository
             .workspace_root();
-        let relative_path = source_file.to_string_lossy();
 
-        read_source_file_content(workspace_root, relative_path.as_ref())
-            .and_then(|content| SymbolResolver::resolve(anchor, &content))
+        read_source_file_content(workspace_root, &source_file.to_string_lossy())
     }
 
     pub fn find_symbol_in_source(
@@ -460,16 +487,10 @@ impl NoteService {
         let source_file = self
             .vault_context
             .normalize_source_file(source_file.as_ref())?;
-        let workspace_root = self
-            .vault_context
-            .workspace_index_repository
-            .workspace_root();
-        let relative_path = source_file.to_string_lossy();
 
-        Ok(
-            read_source_file_content(workspace_root, relative_path.as_ref())
-                .and_then(|content| SymbolResolver::find_by_name(symbol, kind, &content)),
-        )
+        Ok(self
+            .read_source(&source_file)
+            .and_then(|content| SymbolResolver::find_by_name(symbol, kind, &content)))
     }
 
     pub fn search_notes(&mut self, keyword: &str) -> FrilVaultResult<Vec<NoteView>> {
@@ -968,6 +989,57 @@ impl NoteService {
     pub fn note_uri(&self, note_id: Uuid) -> FrilVaultResult<String> {
         crate::uri::NoteUriResolver::serialize(note_id, &self.workspace_root())
     }
+}
+
+fn build_note_views(source_file: &Path, notes: Vec<Note>, content: Option<&str>) -> Vec<NoteView> {
+    let source_lines = notes
+        .iter()
+        .any(|note| note.anchor_context.is_some())
+        .then_some(content)
+        .flatten()
+        .map(SourceLines::new);
+
+    notes
+        .into_iter()
+        .map(|mut note| {
+            let resolved = match &note.anchor {
+                NoteAnchor::Symbol(anchor) => {
+                    content.and_then(|content| SymbolResolver::resolve(anchor, content))
+                }
+                NoteAnchor::Line(_) => None,
+            };
+            note.anchor = current_anchor(&note, source_lines.as_ref());
+
+            NoteView {
+                source_file: source_file.to_path_buf(),
+                note,
+                resolved,
+            }
+        })
+        .collect()
+}
+
+/// Moves a line anchor to where its code is now, keeping the stored line otherwise.
+fn current_anchor(note: &Note, source_lines: Option<&SourceLines>) -> NoteAnchor {
+    let mut anchor = note.anchor.clone();
+
+    if let (NoteAnchor::Line(line_anchor), Some(context), Some(source_lines)) =
+        (&mut anchor, &note.anchor_context, source_lines)
+        && let Some(line) = source_lines.locate(line_anchor.line, context)
+    {
+        line_anchor.line = line;
+    }
+
+    anchor
+}
+
+fn sort_note_views(views: &mut [NoteView]) {
+    views.sort_by(|left, right| {
+        left.source_file
+            .cmp(&right.source_file)
+            .then_with(|| left.note.created_at.cmp(&right.note.created_at))
+            .then_with(|| left.note.id.cmp(&right.note.id))
+    });
 }
 
 fn same_canonical_anchor(left: &NoteAnchor, right: &NoteAnchor) -> bool {

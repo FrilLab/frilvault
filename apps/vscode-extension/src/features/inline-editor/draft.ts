@@ -3,7 +3,7 @@
  *
  * inline note editor UI용 draft와 validation helper입니다.
  */
-import type { NoteView } from '../../types';
+import type { LineContext, NoteView } from '../../types';
 
 export type InlineEditorMode = 'create' | 'edit';
 
@@ -23,6 +23,7 @@ export interface InlineNoteDraft {
   anchorSummary: string;
   line?: number;
   column?: number;
+  lineContext?: LineContext;
   symbolName?: string;
   symbolKind?: string;
   symbolSignature?: string;
@@ -138,6 +139,7 @@ export function createLineCreateDraft(input: {
   sourceFile: string;
   line: number;
   column: number;
+  lineContext?: LineContext;
 }): InlineNoteDraft {
   return {
     mode: 'create',
@@ -147,6 +149,7 @@ export function createLineCreateDraft(input: {
     anchorSummary: `Line ${input.line}:${input.column}`,
     line: input.line,
     column: input.column,
+    ...(input.lineContext ? { lineContext: input.lineContext } : {}),
     content: '',
     tagsText: '',
   };

@@ -8,7 +8,14 @@ All notable changes to the FrilVault VS Code extension are documented here.
 
 ### Changed
 
+- Line notes now follow their code when lines are added, removed, or edited around them. Notes created by earlier versions keep their stored line number
+
 ### Fixed
+
+- Symbol notes no longer disappear when a declaration's parameters or modifiers change, and no longer attach to a longer name such as `process_all` for `process`
+- Deleting a file or switching branches no longer moves its notes to an unrelated file with the same name, including files in `node_modules`
+- Notes on symbols with doc comments, attributes, or decorators now attach to the declaration
+- Note positions in files with unsaved changes
 
 ## 0.0.4 - 2026-10-14
 

@@ -4,7 +4,7 @@
  * inline editor draft를 CLI/Core 경계를 통해 저장합니다.
  */
 import type { CliClient } from '../../core/cliClient';
-import type { NoteView } from '../../types';
+import type { LineContext, NoteView } from '../../types';
 import {
   createLineCreateDraft,
   createSymbolCreateDraft,
@@ -51,6 +51,7 @@ export class InlineNoteEditorService {
         sourceFile: draft.sourceFile,
         line: draft.line,
         column: draft.column,
+        ...(draft.lineContext ? { lineContext: draft.lineContext } : {}),
         content: draft.content.trim(),
         tags,
       });
@@ -94,6 +95,7 @@ export class InlineNoteEditorService {
     sourceFile: string;
     line: number;
     column: number;
+    lineContext?: LineContext;
     symbol?: {
       name: string;
       kind: string;
@@ -117,6 +119,7 @@ export class InlineNoteEditorService {
       sourceFile: input.sourceFile,
       line: input.line,
       column: input.column,
+      lineContext: input.lineContext,
     });
   }
 
