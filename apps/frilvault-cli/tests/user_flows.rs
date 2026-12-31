@@ -423,3 +423,52 @@ fn percent_encode(input: &str) -> String {
         })
         .collect()
 }
+
+#[test]
+fn values_that_start_with_a_hyphen_round_trip() {
+    let workspace = TestWorkspace::new();
+    workspace.run(&["init"]);
+    let file = "src/중첩 dir/main.rs";
+
+    let added = workspace.run(&[
+        "add",
+        "--file",
+        file,
+        "--symbol",
+        "main",
+        "--signature",
+        "- main",
+        "--content",
+        "- [ ] first item",
+        "--tag",
+        "-wip",
+        "--format",
+        "json",
+    ]);
+    let added: Value = serde_json::from_slice(&added.stdout).unwrap();
+    assert_eq!(added["note"]["content"], "- [ ] first item");
+    assert_eq!(added["note"]["anchor"]["signature"], "- main");
+    assert_eq!(added["note"]["tags"], serde_json::json!(["-wip"]));
+
+    let id = added["note"]["id"].as_str().unwrap();
+    let updated = workspace.run(&[
+        "update",
+        "--file",
+        file,
+        "--id",
+        id,
+        "--content",
+        "--- heading",
+        "--tag",
+        "-done",
+        "--format",
+        "json",
+    ]);
+    let updated: Value = serde_json::from_slice(&updated.stdout).unwrap();
+    assert_eq!(updated["note"]["content"], "--- heading");
+    assert_eq!(updated["note"]["tags"], serde_json::json!(["-done"]));
+
+    let found = workspace.run(&["search", "--format", "json", "--", "--- head"]);
+    let found: Value = serde_json::from_slice(&found.stdout).unwrap();
+    assert_eq!(found.as_array().unwrap().len(), 1);
+}

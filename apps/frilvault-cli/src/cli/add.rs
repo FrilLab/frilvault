@@ -31,16 +31,16 @@ pub struct AddCommand {
     #[arg(long, requires = "symbol", default_value = "unknown")]
     pub kind: SymbolKindArg,
 
-    #[arg(long)]
+    #[arg(long, allow_hyphen_values = true)]
     pub signature: Option<String>,
 
     #[arg(long)]
     pub line_hint: Option<u32>,
 
-    #[arg(long)]
+    #[arg(long, allow_hyphen_values = true)]
     pub content: String,
 
-    #[arg(long = "tag")]
+    #[arg(long = "tag", allow_hyphen_values = true)]
     pub tags: Vec<String>,
 
     #[arg(long, value_enum)]
