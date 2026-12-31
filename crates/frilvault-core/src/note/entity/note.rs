@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -48,7 +48,8 @@ pub struct Note {
     /// Creation timestamp in UTC.
     ///
     /// UTC 기준 생성 시각입니다.
-    pub created_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::timestamp::serialize")]
+    pub created_at: Timestamp,
 
     /// Last modification timestamp in UTC.
     ///
@@ -57,7 +58,8 @@ pub struct Note {
     /// UTC 기준 마지막 수정 시각입니다.
     ///
     /// 수정 시 낙관적 동시성 검사에 사용됩니다.
-    pub updated_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::timestamp::serialize")]
+    pub updated_at: Timestamp,
 }
 
 impl Note {
@@ -65,7 +67,7 @@ impl Note {
     ///
     /// 새 id와 동일한 created/updated 타임스탬프를 가진 노트를 생성합니다.
     pub fn new(input: AddNoteRequest) -> Self {
-        let now = Utc::now();
+        let now = Timestamp::now();
 
         Self {
             id: Uuid::new_v4(),

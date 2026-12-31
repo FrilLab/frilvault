@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,9 +31,11 @@ pub struct WorkspaceMetadata {
 
     pub settings: WorkspaceSettings,
 
-    pub created_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::timestamp::serialize")]
+    pub created_at: Timestamp,
 
-    pub updated_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::timestamp::serialize")]
+    pub updated_at: Timestamp,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -85,7 +87,7 @@ pub struct TagSettings {
 
 impl Default for WorkspaceMetadata {
     fn default() -> Self {
-        let now = Utc::now();
+        let now = Timestamp::now();
 
         Self {
             version: 1,

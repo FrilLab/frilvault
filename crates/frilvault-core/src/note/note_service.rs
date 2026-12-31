@@ -16,7 +16,7 @@ use std::{
     time::SystemTime,
 };
 
-use chrono::Utc;
+use jiff::Timestamp;
 use uuid::Uuid;
 
 use crate::{
@@ -334,7 +334,7 @@ impl NoteService {
             note.tags = normalize_tags(tags);
         }
 
-        note.updated_at = Utc::now();
+        note.updated_at = Timestamp::now();
 
         let updated = note.clone();
         self.save_notes(&source_file, notes)?;
@@ -361,7 +361,7 @@ impl NoteService {
         let attachment = attachment_repository.store(note_id, image_path.as_ref())?;
 
         note.attachments.push(attachment.clone());
-        note.updated_at = Utc::now();
+        note.updated_at = Timestamp::now();
 
         if let Err(error) = self.save_notes(&source_file, notes) {
             let _ = attachment_repository.remove(note_id, &attachment);
@@ -392,7 +392,7 @@ impl NoteService {
             .ok_or(FrilVaultError::AttachmentNotFound(attachment_id))?;
 
         let attachment = note.attachments.remove(attachment_index);
-        note.updated_at = Utc::now();
+        note.updated_at = Timestamp::now();
 
         self.save_notes(&source_file, notes)?;
         self.attachment_repository().remove(note_id, &attachment)?;
@@ -1149,7 +1149,7 @@ fn rename_tag_in_note(note: &mut Note, from_lower: &str, to: &str) -> bool {
     let deduplicated = deduplicate_tags(new_tags);
     if deduplicated != note.tags {
         note.tags = deduplicated;
-        note.updated_at = Utc::now();
+        note.updated_at = Timestamp::now();
         true
     } else {
         false
@@ -1172,7 +1172,7 @@ fn merge_tags_in_note(
     let deduplicated = deduplicate_tags(new_tags);
     if deduplicated != note.tags {
         note.tags = deduplicated;
-        note.updated_at = Utc::now();
+        note.updated_at = Timestamp::now();
         true
     } else {
         false
@@ -1189,7 +1189,7 @@ fn remove_tag_in_note(note: &mut Note, target_lower: &str) -> bool {
     let deduplicated = deduplicate_tags(new_tags);
     if deduplicated != note.tags {
         note.tags = deduplicated;
-        note.updated_at = Utc::now();
+        note.updated_at = Timestamp::now();
         true
     } else {
         false

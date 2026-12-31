@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 
 /// Input for updating an existing note through `NoteService::update_note`.
 ///
@@ -17,5 +17,5 @@ pub struct UpdateNoteRequest {
     ///
     /// 설정되면 저장된 `updated_at`과 다를 경우 `ConcurrentModification`으로
     /// 수정이 실패합니다.
-    pub expected_updated_at: Option<DateTime<Utc>>,
+    pub expected_updated_at: Option<Timestamp>,
 }

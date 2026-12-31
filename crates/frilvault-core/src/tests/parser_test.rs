@@ -1,6 +1,6 @@
 use crate::{LineAnchor, Note, NoteAnchor, note::NoteFile, parser::JsonParser};
 
-use chrono::Utc;
+use jiff::Timestamp;
 use uuid::Uuid;
 
 #[test]
@@ -16,8 +16,8 @@ fn serialize_note_file() {
         content: "hello".to_string(),
         tags: vec!["bug".to_string(), "architecture".to_string()],
         attachments: vec![],
-        created_at: Utc::now(),
-        updated_at: Utc::now(),
+        created_at: Timestamp::now(),
+        updated_at: Timestamp::now(),
     };
 
     let note_file = NoteFile { notes: vec![note] };

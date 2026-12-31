@@ -660,7 +660,7 @@ fn update_note_rejects_stale_expected_updated_at() {
         })
         .unwrap();
 
-    let stale = note.updated_at - chrono::Duration::seconds(1);
+    let stale = note.updated_at - jiff::SignedDuration::from_secs(1);
 
     assert!(matches!(
         service.update_note(
