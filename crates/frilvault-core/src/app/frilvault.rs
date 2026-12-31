@@ -236,7 +236,7 @@ impl FrilVault {
             .settings
             .tags
             .insert(tag.to_lowercase(), TagSettings { color });
-        metadata.updated_at = chrono::Utc::now();
+        metadata.updated_at = jiff::Timestamp::now();
         repository.save(&metadata)
     }
 
@@ -253,7 +253,7 @@ impl FrilVault {
         let mut metadata = repository.require_initialized()?;
         let removed = metadata.settings.tags.remove(&tag.to_lowercase()).is_some();
         if removed {
-            metadata.updated_at = chrono::Utc::now();
+            metadata.updated_at = jiff::Timestamp::now();
             repository.save(&metadata)?;
         }
         Ok(removed)

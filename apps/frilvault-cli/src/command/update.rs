@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
-use chrono::{DateTime, Utc};
 use frilvault_core::UpdateNoteRequest;
+use jiff::{Timestamp, tz::Offset};
 use std::path::Path;
 use uuid::Uuid;
 
@@ -27,9 +27,9 @@ pub fn execute_with_vault(command: UpdateCommand, vault_path: Option<&Path>) -> 
     let note_id = Uuid::parse_str(&command.id)?;
     let expected_updated_at = match &command.expected_updated_at {
         Some(value) => Some(
-            DateTime::parse_from_rfc3339(value)
-                .with_context(|| format!("invalid expected-updated-at value: {value}"))?
-                .with_timezone(&Utc),
+            value
+                .parse::<Timestamp>()
+                .with_context(|| format!("invalid expected-updated-at value: {value}"))?,
         ),
         None => None,
     };
@@ -59,7 +59,10 @@ pub fn execute_with_vault(command: UpdateCommand, vault_path: Option<&Path>) -> 
     }
 
     println!("Note updated");
-    println!("Updated at: {}", updated.updated_at.to_rfc3339());
+    println!(
+        "Updated at: {}",
+        updated.updated_at.display_with_offset(Offset::UTC)
+    );
 
     Ok(())
 }

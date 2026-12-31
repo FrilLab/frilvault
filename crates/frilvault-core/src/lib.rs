@@ -15,6 +15,7 @@ mod note;
 mod parser;
 mod runtime;
 mod symbol;
+mod timestamp;
 mod uri;
 mod workspace;
 
