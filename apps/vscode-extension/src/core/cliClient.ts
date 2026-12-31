@@ -17,6 +17,7 @@ import type {
   WorkspaceStatus,
   EnvironmentProfilesResult,
   EnvironmentProfileStatus,
+  LineContext,
 } from '../types';
 import { parseJson } from '../utils/parser';
 import { rememberResolvedVaultRoot } from '../utils/file';
@@ -83,6 +84,7 @@ export interface AddLineNoteInput {
   sourceFile: string;
   line: number;
   column: number;
+  lineContext?: LineContext;
   content: string;
   tags?: string[];
 }
@@ -219,6 +221,17 @@ export class CliClient {
       '--format',
       'json',
     ];
+
+    if (input.lineContext) {
+      const { text, before, after } = input.lineContext;
+      args.push('--line-text', text);
+      if (before !== undefined) {
+        args.push('--line-before', before);
+      }
+      if (after !== undefined) {
+        args.push('--line-after', after);
+      }
+    }
 
     for (const tag of input.tags ?? []) {
       args.push('--tag', tag);
@@ -360,14 +373,21 @@ export class CliClient {
     return parseJson<NoteView>(stdout);
   }
 
-  public async listNotes(workspaceRoot: string, sourceFile: string): Promise<NoteView[]> {
-    const stdout = await this.execInWorkspace(workspaceRoot, [
-      'list',
-      '--file',
-      sourceFile,
-      '--format',
-      'json',
-    ]);
+  /** Lists a file's notes, locating them in `sourceText` when the editor has unsaved changes. */
+  public async listNotes(
+    workspaceRoot: string,
+    sourceFile: string,
+    sourceText?: string,
+  ): Promise<NoteView[]> {
+    const args = ['list', '--file', sourceFile, '--format', 'json'];
+    const stdout = sourceText === undefined
+      ? await this.execInWorkspace(workspaceRoot, args)
+      : await this.execInWorkspaceWithStdin(
+          workspaceRoot,
+          [...args, '--source-stdin'],
+          sourceText,
+          false,
+        );
 
     return parseJson<NoteView[]>(stdout);
   }
@@ -612,6 +632,7 @@ export class CliClient {
     workspaceRoot: string,
     args: string[],
     input: string,
+    sensitive = true,
   ): Promise<string> {
     const resolution = this.resolveCli();
 
@@ -636,6 +657,10 @@ export class CliClient {
       });
       return result.stdout.trim();
     } catch (error) {
+      if (!sensitive) {
+        this.logExecutionError(error);
+        throw this.formatCommandError(error, resolvedCli);
+      }
       this.log('environment value command failed; output suppressed');
       throw this.formatSensitiveCommandError(error, resolvedCli);
     }
@@ -908,12 +933,15 @@ const spawnWithInput: SpawnWithInputLike = (file, args, options) =>
     let stdout = '';
     let stderr = '';
 
-    child.stdout?.on('data', (chunk: Buffer | string) => {
-      stdout += chunk.toString();
+    // Decode across chunks so multi-byte characters are not split.
+    child.stdout?.setEncoding('utf8').on('data', (chunk: string) => {
+      stdout += chunk;
     });
-    child.stderr?.on('data', (chunk: Buffer | string) => {
-      stderr += chunk.toString();
+    child.stderr?.setEncoding('utf8').on('data', (chunk: string) => {
+      stderr += chunk;
     });
+    // The exit code reports the failure when the CLI stops before reading all input.
+    child.stdin?.on('error', () => undefined);
     child.once('error', reject);
     child.once('close', (code, signal) => {
       if (code === 0) {

@@ -193,7 +193,11 @@ impl VaultContext {
             }
 
             if file_type.is_dir() {
-                if path.file_name().and_then(|n| n.to_str()) == Some(".vault") {
+                if entry
+                    .file_name()
+                    .to_str()
+                    .is_some_and(is_generated_directory)
+                {
                     continue;
                 }
 
@@ -210,6 +214,38 @@ impl VaultContext {
 
         Ok(())
     }
+}
+
+/// Directories that hold dependencies, build output, or tool state.
+///
+/// Notes are never moved into these. Keep the list aligned with
+/// `IGNORED_SOURCE_DIRECTORIES` in the VS Code extension's workspace watcher.
+fn is_generated_directory(name: &str) -> bool {
+    const GENERATED_DIRECTORIES: &[&str] = &[
+        ".git",
+        ".vault",
+        ".vscode-test",
+        ".next",
+        ".turbo",
+        ".cache",
+        ".pytest_cache",
+        ".mypy_cache",
+        ".ruff_cache",
+        ".venv",
+        "__pycache__",
+        "node_modules",
+        "target",
+        "dist",
+        "build",
+        "out",
+        "coverage",
+        "tmp",
+        "temp",
+    ];
+
+    GENERATED_DIRECTORIES
+        .iter()
+        .any(|directory| name.eq_ignore_ascii_case(directory))
 }
 
 fn canonicalize_with_missing_components(path: &Path) -> FrilVaultResult<PathBuf> {

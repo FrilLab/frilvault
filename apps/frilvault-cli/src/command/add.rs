@@ -1,5 +1,7 @@
 use anyhow::{Result, bail};
-use frilvault_core::{AddNoteRequest, LineAnchor, NoteAnchor, SymbolAnchor, SymbolKind};
+use frilvault_core::{
+    AddNoteRequest, LineAnchor, LineContext, NoteAnchor, SymbolAnchor, SymbolKind,
+};
 use std::path::Path;
 
 use crate::{
@@ -21,12 +23,23 @@ pub fn execute_with_vault(command: AddCommand, vault_path: Option<&Path>) -> Res
 
     let anchor = create_anchor(&command)?;
 
-    let note = service.add_note(AddNoteRequest {
-        source_file: command.file.into(),
-        anchor,
-        content: command.content,
-        tags: (!command.tags.is_empty()).then_some(command.tags),
-    })?;
+    let line_context = command.line_text.as_deref().map(|line| {
+        LineContext::from_text(
+            line,
+            command.line_before.as_deref(),
+            command.line_after.as_deref(),
+        )
+    });
+
+    let note = service.add_note_with_line_context(
+        AddNoteRequest {
+            source_file: command.file.into(),
+            anchor,
+            content: command.content,
+            tags: (!command.tags.is_empty()).then_some(command.tags),
+        },
+        line_context,
+    )?;
 
     if matches!(resolve_format(command.format), OutputFormat::Json) {
         let views = service.list_notes(&source_file)?;
@@ -86,6 +99,9 @@ mod tests {
             file: "src/main.rs".to_string(),
             line: Some(12),
             column: Some(3),
+            line_text: None,
+            line_before: None,
+            line_after: None,
             symbol: None,
             kind: SymbolKindArg::Unknown,
             signature: None,
@@ -112,6 +128,9 @@ mod tests {
             file: "src/main.rs".to_string(),
             line: None,
             column: None,
+            line_text: None,
+            line_before: None,
+            line_after: None,
             symbol: Some("main".to_string()),
             kind: SymbolKindArg::Function,
             signature: Some("fn main()".to_string()),

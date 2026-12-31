@@ -40,6 +40,15 @@ export type NoteAnchor = {
   line_hint?: number;
 };
 
+/** Source text around a line note, used by the CLI to follow the line after edits. */
+export type LineContext = {
+  text: string;
+  /** Nearest non-blank line above. */
+  before?: string;
+  /** Nearest non-blank line below. */
+  after?: string;
+};
+
 export type NoteAttachment = {
   id: string;
   filename: string;

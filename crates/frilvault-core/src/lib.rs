@@ -29,9 +29,10 @@ pub use env::{
 };
 pub use error::{FrilVaultError, FrilVaultResult, TagOperationRollback};
 pub use note::{
-    AddNoteRequest, AttachmentRepository, LineAnchor, Note, NoteAnchor, NoteAttachment, NoteQuery,
-    NoteView, SymbolAnchor, SymbolKind, TagBreakdown, TagGroupBy, TagOperationResult, TagQuery,
-    TagStatistic, TagSummary, UpdateNoteRequest, normalize_tag, normalize_tags,
+    AddNoteRequest, AttachmentRepository, LineAnchor, LineContext, Note, NoteAnchor,
+    NoteAttachment, NoteQuery, NoteView, SymbolAnchor, SymbolKind, TagBreakdown, TagGroupBy,
+    TagOperationResult, TagQuery, TagStatistic, TagSummary, UpdateNoteRequest, normalize_tag,
+    normalize_tags,
 };
 pub use symbol::{ResolvedSymbol, SymbolResolver, symbol_marker};
 pub use uri::{NOTE_URI_SCHEME, NOTE_URI_VERSION, NoteUriResolver, ParsedNoteUri};

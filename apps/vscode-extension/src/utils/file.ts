@@ -115,6 +115,15 @@ export function getActiveEditorOrThrow(): vscode.TextEditor {
   return editor;
 }
 
+/** Returns the text of an open document whose changes are not on disk yet. */
+export function unsavedSourceText(sourcePath: string): string | undefined {
+  const resolved = path.resolve(sourcePath);
+  return vscode.workspace.textDocuments
+    .find((document) =>
+      document.isDirty && document.uri.scheme === 'file' && document.uri.fsPath === resolved)
+    ?.getText();
+}
+
 export function normalizeWorkspaceRelativePath(relative: string): string {
   return relative.split(path.sep).join('/');
 }
