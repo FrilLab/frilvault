@@ -1,3 +1,7 @@
+// age marks X25519 deprecated in favour of post-quantum keys. FrilVault keeps using it
+// so that existing identities, recipients and encrypted profiles stay readable.
+#![allow(deprecated)]
+
 use std::{fmt, str::FromStr};
 
 use age::{secrecy::ExposeSecret, x25519};
