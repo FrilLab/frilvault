@@ -10,10 +10,14 @@ pub struct UpdateCommand {
     #[arg(long)]
     pub id: String,
 
-    #[arg(long)]
+    #[arg(long, allow_hyphen_values = true)]
     pub content: String,
 
-    #[arg(long = "tag", conflicts_with = "clear_tags")]
+    #[arg(
+        long = "tag",
+        conflicts_with = "clear_tags",
+        allow_hyphen_values = true
+    )]
     pub tags: Vec<String>,
 
     /// Remove every existing tag. Without this flag, omitted tags are preserved.

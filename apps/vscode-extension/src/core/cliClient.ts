@@ -374,8 +374,10 @@ export class CliClient {
 
   public async searchNotes(input: SearchNotesInput): Promise<NoteView[]> {
     const args = ['search'];
+    // A leading hyphen, such as a Markdown list item, would be parsed as an option.
+    const keywordLast = input.keyword?.startsWith('-') ?? false;
 
-    if (input.keyword) {
+    if (input.keyword && !keywordLast) {
       args.push(input.keyword);
     }
 
@@ -400,6 +402,10 @@ export class CliClient {
     }
 
     args.push('--format', 'json');
+
+    if (input.keyword && keywordLast) {
+      args.push('--', input.keyword);
+    }
 
     const stdout = await this.execInWorkspace(input.workspaceRoot, args, input.signal);
 

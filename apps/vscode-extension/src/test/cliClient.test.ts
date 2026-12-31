@@ -713,6 +713,27 @@ suite('CliClient', () => {
     ]]);
   });
 
+  test('passes a search keyword that starts with a hyphen after the options', async () => {
+    let searchArgs: string[] = [];
+    const cliClient = new CliClient({
+      getConfiguredCliPath: () => '/custom/flvt',
+      extensionVersion: '0.1.0',
+      existsSync: () => true,
+      access: async () => undefined,
+      execFile: async (_file, args) => {
+        if (args[0] === '--version') {
+          return { stdout: 'flvt 0.1.0', stderr: '' };
+        }
+        searchArgs = args;
+        return { stdout: '[]', stderr: '' };
+      },
+    });
+
+    await cliClient.searchNotes({ workspaceRoot: '/workspace', keyword: '- item' });
+
+    assert.deepStrictEqual(searchArgs, ['search', '--format', 'json', '--', '- item']);
+  });
+
   test('fails fast when the CLI version does not match the extension expectation', async () => {
     const cliClient = new CliClient({
       extensionPath: '/extension',
