@@ -5,10 +5,11 @@ import {
   buildEditorNotesHoverParts,
   formatEditorNoteHover,
   formatEditorNotesHover,
-  NOTE_HOVER_COMMANDS,
 } from '../presentation/noteHover';
 
-export const RICH_HOVER_COMMANDS = NOTE_HOVER_COMMANDS;
+// Re-exported rather than copied: noteHover imports this module too, so a copy is
+// undefined whenever noteHover is loaded first.
+export { NOTE_HOVER_COMMANDS as RICH_HOVER_COMMANDS } from '../presentation/noteHover';
 
 const DEFAULT_PREVIEW_LENGTH = 800;
 
