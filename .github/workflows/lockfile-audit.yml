@@ -27,7 +27,7 @@ jobs:
           printf '%s  %s\n' b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59 "$tool_dir/cargo-audit.tgz" | sha256sum --check
           tar -xzf "$tool_dir/cargo-audit.tgz" -C "$tool_dir" --strip-components=1
           "$tool_dir/cargo-audit" audit --file Cargo.lock --deny warnings
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "22"
           package-manager-cache: false
