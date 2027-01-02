@@ -19,7 +19,7 @@ anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 dotenvy = "0.15.7"
 jiff.workspace = true
-rpassword = "7.3.1"
+rpassword = "8.0.0"
 serde.workspace = true
 serde_json = "1"
 
